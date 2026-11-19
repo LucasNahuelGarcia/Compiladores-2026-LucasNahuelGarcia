@@ -38,11 +38,15 @@ public final class ContextoAnalisis {
     }
 
     public VariableLocal declararLocal(Token token, String nombre, Tipo tipo) {
-        if (buscarParametro(nombre) != null || buscarLocalVisible(nombre) != null)
+        if (buscarParametro(nombre) != null)
             throw new ExcepcionSemantica(token,
                     "el nombre de variable local o parametro '" + nombre + "' ya esta visible");
+        Ambito ambitoActual = pilaDeBloques.peek();
+        if (ambitoActual.contiene(nombre))
+            throw new ExcepcionSemantica(token,
+                    "el nombre de variable local '" + nombre + "' ya fue declarado en este bloque");
         VariableLocal local = new VariableLocal(token, nombre, tipo);
-        pilaDeBloques.peek().agregar(local);
+        ambitoActual.agregar(local);
         return local;
     }
 

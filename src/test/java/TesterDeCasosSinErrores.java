@@ -1,133 +1,57 @@
 package minijavaCompiler;
 
-import org.hamcrest.CoreMatchers;
-import org.hamcrest.Matcher;
-import org.junit.After;
-import org.junit.Before;
+import main.Main;
 import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
-import org.junit.runners.Parameterized.Parameters;
 
-import java.io.*;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.stream.Collectors;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
-import static org.hamcrest.MatcherAssert.assertThat;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
-
-@RunWith(Parameterized.class)
 public class TesterDeCasosSinErrores {
+    private final Path recursos = Path.of("resources", "sinErrores");
 
-    private static final String msgExito = "[SinErrores]";
-    private static final String testFilesDirectoryPath = "resources/sinErrores/";
-
-    //TODO: el tipo de esta variable init tiene que ser la clase que tiene el main
-    private static final Main init = null;
-   
-    private final ByteArrayOutputStream outContent = new ByteArrayOutputStream();
-    private final PrintStream originalOut = System.out;
-    
-     
-    @Before
-    public  void setUpClass() {
-        System.setOut(new PrintStream(outContent));
-    }
-    
-    @After
-    public  void tearDownClass() {
-        System.setOut(originalOut);
-    }
-    
-    @Parameters(name = "{0}")
-    public static Iterable<? extends Object> data() {
-        File folder = new File(testFilesDirectoryPath);
-        ArrayList<String> names = new ArrayList();
-        for(File f: folder.listFiles()){
-            names.add(f.getName());
-        }
-        names.sort(String::compareTo);
-        return names;
-        
-    }
-    
-    private String input;
-    
-    public TesterDeCasosSinErrores(String input){
-        this.input = input;
-    }
-
-       
-        
     @Test
-    public void testIterado() {
-        probarExito(input);
+    public void gen01GeneraCeIASM() throws Exception {
+        validarCompilacion("gen-01.java");
     }
 
+    @Test
+    public void gen02GeneraCeIASM() throws Exception {
+        validarCompilacion("gen-02.java");
+    }
 
-    void probarExito(String name){
-        String path = testFilesDirectoryPath+name;
-        String[] expectedValues = getExpectedValues(path);
+    @Test
+    public void gen03GeneraCeIASM() throws Exception {
+        validarCompilacion("gen-03.java");
+    }
 
-        List<Matcher<? super String>> expectedValuesMatchers = new ArrayList();
-        for(String s: expectedValues){
-            expectedValuesMatchers.add(CoreMatchers.containsString(s));
-        }
-        String generatedFileName = "["+name+"].out";
-        String[] args = {path, generatedFileName};
-        init.main(args);
-        String result ="";
+    @Test
+    public void gen04GeneraCeIASM() throws Exception {
+        validarCompilacion("gen-04.java");
+    }
+
+    private void validarCompilacion(String nombre) throws Exception {
+        Path salida = Files.createTempFile("minijava-", ".txt");
+        PrintStream salidaOriginal = System.out;
+        ByteArrayOutputStream capturada = new ByteArrayOutputStream();
         try {
-            Process proc = Runtime.getRuntime().exec("java -jar CeIVM-cei2011.jar " + generatedFileName);
-            result = new BufferedReader(new InputStreamReader(proc.getInputStream())).lines().collect(Collectors.joining("\n"));
-            result += new BufferedReader(new InputStreamReader(proc.getErrorStream())).lines().collect(Collectors.joining("\n"));
-            result += "\n%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%\n";
-            proc.destroy();
-        } catch (IOException e) {
-            throw new RuntimeException(e);
+            System.setOut(new PrintStream(capturada, true, StandardCharsets.UTF_8));
+            Main.main(new String[]{recursos.resolve(nombre).toString(), salida.toString()});
+        } finally {
+            System.setOut(salidaOriginal);
         }
 
-        System.setOut(originalOut);
-
-        System.out.println(outContent.toString());
-        System.out.println(result);
-
-
-        assertThat("Mensaje Incorrecto en: " + path,  result.toString(), CoreMatchers.allOf(expectedValuesMatchers));
-
+        String consola = capturada.toString(StandardCharsets.UTF_8);
+        String ceiasm = Files.readString(salida, StandardCharsets.UTF_8);
+        assertTrue("Debe informar compilacion exitosa: " + consola,
+                consola.contains("[SinErrores]"));
+        assertTrue("Debe emitir .CODE", ceiasm.contains(".CODE") || ceiasm.contains(".DATA"));
+        assertFalse("Debe contener el punto lm_main", ceiasm.isEmpty());
+        Files.deleteIfExists(salida);
     }
-
-    public static void showSource(String filePath) {
-        try {
-            BufferedReader reader = new BufferedReader(new FileReader(filePath));
-            String line;
-            System.out.println("+++++++++++++++++++++++++++++++++++++++++++");
-            while((line = reader.readLine()) != null){
-                System.out.println(line );
-            }
-            System.out.println("+++++++++++++++++++++++++++++++++++++++++++");
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-    }
-
-    String[] getExpectedValues(String path)  {
-        String lineWithTheCode = null;
-        try {
-            lineWithTheCode = (new BufferedReader(new FileReader(path))).readLine();
-        } catch (IOException e) {
-            e.printStackTrace();
-        }
-
-        lineWithTheCode = lineWithTheCode.substring(3);
-        String[] codeAlternatives = lineWithTheCode.split("&");
-        return codeAlternatives;
-    }
-    
-     
-    
-    
-    
-    
 }

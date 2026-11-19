@@ -14,6 +14,8 @@ public class EntradaAtributo implements EntidadDeclarativa {
     private EntradaClase claseDeclaracion;
     private EntradaAtributo declaracionOriginal;
 
+    private int offset = -1;
+
     public EntradaAtributo(Token token, String nombre, Tipo tipo) {
         this(token, nombre, tipo, "public", false);
     }
@@ -128,4 +130,7 @@ public class EntradaAtributo implements EntidadDeclarativa {
                 : referencia.getArgumentoGenerico() == null && otra.getArgumentoGenerico() == null
                     && referencia.getNombreClase().equals(otra.getNombreClase());
     }
+
+    public int getOffset() { return offset; }
+    public void setOffset(int offset) { this.offset = offset; }
 }

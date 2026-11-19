@@ -8,6 +8,7 @@ public class EntradaParametro implements EntidadDeclarativa {
     private Token token;
     private String nombre;
     private Tipo tipo;
+    private int offset = -1;
 
     public EntradaParametro(Token token, String nombre, Tipo tipo) {
         this.token = Objects.requireNonNull(token, "El token del parametro no puede ser null");
@@ -37,6 +38,14 @@ public class EntradaParametro implements EntidadDeclarativa {
 
     public void setTipo(Tipo tipo) {
         this.tipo = tipo;
+    }
+
+    public int getOffset() {
+        return offset;
+    }
+
+    public void setOffset(int offset) {
+        this.offset = offset;
     }
 
     public void estaBienDeclarado(TablaSimbolos tablaSimbolos) {

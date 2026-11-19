@@ -239,7 +239,7 @@ final class MiembroSinVisibilidad implements NoTerminal {
             registrarMetodo(c, new TipoMetodo().parseTipoMetodo(c), false);
             return;
         }
-        if (ContextoSintactico.cualquiera(c, TokenType.kw_boolean, TokenType.kw_char, TokenType.kw_int)) {
+        if (ContextoSintactico.cualquiera(c, TokenType.kw_boolean, TokenType.kw_char, TokenType.kw_int, TokenType.identificadorDeClase)) {
             registrarDeclaracion(c, new Tipo().parseTipo(c), false);
             return;
         }
@@ -279,8 +279,13 @@ final class MiembroSinVisibilidad implements NoTerminal {
                     == analizadorSemantico.TipoPrimitivo.Primitivo.VOID)
                 throw new ExcepcionSintactica(tokenNombre, "tipo de atributo");
             c.match(TokenType.semicolon);
+            try {
                 c.getClaseActual().agregarAtributo(new EntradaAtributo(
-                    tokenNombre, tokenNombre.getLexema(), tipoRetorno, c.getVisibilidadActual(), true));
+                    tokenNombre, tokenNombre.getLexema(), tipoRetorno,
+                    c.getVisibilidadActual(), false));
+            } catch (analizadorSemantico.ExcepcionSemantica error) {
+                c.registrarError(error);
+            }
             return;
         }
         EntradaMetodo metodo = new EntradaMetodo(tokenNombre, tokenNombre.getLexema(), tipoRetorno,
@@ -327,7 +332,9 @@ final class MiembroSinVisibilidad implements NoTerminal {
         if (c.es(TokenType.semicolon)) {
             c.match(TokenType.semicolon);
             try {
-                c.getClaseActual().agregarAtributo(new EntradaAtributo(tokenNombre, tokenNombre.getLexema(), tipo));
+                c.getClaseActual().agregarAtributo(new EntradaAtributo(
+                    tokenNombre, tokenNombre.getLexema(), tipo,
+                    c.getVisibilidadActual(), false));
             } catch (analizadorSemantico.ExcepcionSemantica error) {
                 c.registrarError(error);
             }
@@ -625,6 +632,9 @@ final class Sentencia {
             return new Bloque().parse(c);
         if (c.es(TokenType.kw_var))
             return new VarLocal().parse(c);
+        if (ContextoSintactico.cualquiera(c, TokenType.kw_boolean, TokenType.kw_char,
+                TokenType.kw_int))
+            return new LocalClasica().parse(c);
         if (c.es(TokenType.kw_return))
             return new Return().parse(c);
         if (c.es(TokenType.kw_if))
@@ -923,7 +933,7 @@ final class Expresion {
         if (!c.es(TokenType.assignment))
             return izquierda;
         Token operador = c.match(TokenType.assignment);
-        ExpresionAst derecha = parseCompuesta(c);
+        ExpresionAst derecha = parseAsignacion(c);
         return expresion(operador, NodoExpresionAst.Clase.ASIGNACION, null, null, null,
                 false, Arrays.asList(izquierda, derecha));
     }
@@ -1431,5 +1441,27 @@ final class AstNodos {
                                       analizadorSemantico.Tipo tipo, String valor, boolean postfix,
                                       List<ExpresionAst> operandos) {
         return new NodoExpresionAst(token, clase, nombre, tipo, valor, postfix, operandos);
+    }
+}
+
+final class LocalClasica {
+    public SentenciaAst parse(ContextoSintactico c) {
+        Token tokenTipo = c.actual();
+        analizadorSemantico.Tipo tipo = new Tipo().parseTipo(c);
+        Token nombre = c.match(TokenType.identificador);
+        if (c.es(TokenType.assignment)) {
+            c.match(TokenType.assignment);
+            ExpresionAst inicializador = new Expresion().parseCompuesta(c);
+            c.match(TokenType.semicolon);
+            return AstNodos.sentencia(tokenTipo, NodoSentenciaAst.Clase.VARIABLE_LOCAL,
+                    nombre, tipo, Collections.singletonList(inicializador), Collections.emptyList());
+        }
+        c.match(TokenType.semicolon);
+        Token cero = new Token(TokenType.intLiteral, "0", tokenTipo.getNroLinea());
+        return AstNodos.sentencia(tokenTipo, NodoSentenciaAst.Clase.VARIABLE_LOCAL,
+                nombre, tipo, Collections.singletonList(
+                        AstNodos.expresion(cero, NodoExpresionAst.Clase.LITERAL_INT,
+                                null, null, "0", false, Collections.emptyList())),
+                Collections.emptyList());
     }
 }

@@ -26,6 +26,8 @@ public class EntradaMetodo implements EntidadDeclarativa {
     private BloqueAst cuerpo;
     private EntradaClase claseDeclaracion;
     private EntradaMetodo declaracionOriginal;
+    private int vtSlot = -1;
+    private String etiquetaCodigo;
 
     public EntradaMetodo(Token token, String nombre, Tipo tipoRetorno) {
         this(token, nombre, tipoRetorno, "public", false);
@@ -256,4 +258,9 @@ public class EntradaMetodo implements EntidadDeclarativa {
                 : referencia.getArgumentoGenerico() == null && otra.getArgumentoGenerico() == null
                     && referencia.getNombreClase().equals(otra.getNombreClase());
     }
+
+    public int getVtSlot() { return vtSlot; }
+    public void setVtSlot(int vtSlot) { this.vtSlot = vtSlot; }
+    public String getEtiquetaCodigo() { return etiquetaCodigo; }
+    public void setEtiquetaCodigo(String etiquetaCodigo) { this.etiquetaCodigo = etiquetaCodigo; }
 }

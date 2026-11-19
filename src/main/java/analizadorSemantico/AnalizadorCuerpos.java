@@ -26,6 +26,9 @@ final class AnalizadorCuerpos {
         for (EntradaParametro p : metodo.getParametros().values())
             p.getTipo().estaBienDeclarado(tabla, clase.getParametroGenerico());
         analizarBloque(metodo.getCuerpo(), false);
+        Tipo retorno = metodo.getTipoRetorno();
+        if (retorno != null && !esVoid(retorno) && !todasLasRutasRetornan(metodo.getCuerpo()))
+            error(metodo.getToken(), "el metodo no devuelve un valor en todas las rutas");
     }
 
     private void analizarBloque(BloqueAst bloque, boolean nuevoAmbito) {
@@ -46,7 +49,18 @@ final class AnalizadorCuerpos {
                 if (!es.get(0).esLlamadaValida()) error(es.get(0).getToken(), "la expresion no puede usarse como sentencia");
                 return;
             case VARIABLE_LOCAL: {
-                Tipo t = tipo(es.get(0));
+                Tipo t;
+                if (n.getTipoDeclarado() != null) {
+                    validarTipoEscrito(n.getTipoDeclarado(), n.getNombre() == null ? n.getToken() : n.getNombre());
+                    t = n.getTipoDeclarado();
+                    if (!n.getExpresiones().isEmpty()) {
+                        Tipo inicial = tipo(n.getExpresiones().get(0), t);
+                        if (!ConformidadTipos.conforma(inicial, t, tabla))
+                            error(n.getExpresiones().get(0).getToken(), "tipos incompatibles en declaracion local");
+                    }
+                } else {
+                    t = tipo(n.getExpresiones().get(0));
+                }
                 if (t == null || esVoid(t)) error(es.get(0).getToken(), "una variable local no puede tener tipo void");
                 if (t instanceof TipoNull) error(es.get(0).getToken(), "var no puede inferir el tipo null");
                 n.vincularEntidad(contexto.declararLocal(
@@ -371,4 +385,32 @@ final class AnalizadorCuerpos {
         }
     }
     private void error(Token t,String msg) { throw new ExcepcionSemantica(t,msg); }
+
+    private boolean todasLasRutasRetornan(BloqueAst bloque) {
+        if (bloque == null) return false;
+        for (SentenciaAst sentencia : bloque.getSentencias()) {
+            if (sentencia instanceof NodoSentenciaAst) {
+                NodoSentenciaAst nodo = (NodoSentenciaAst) sentencia;
+                if (nodo.getClase() == NodoSentenciaAst.Clase.RETURN)
+                    return true;
+                if (nodo.getClase() == NodoSentenciaAst.Clase.IF
+                        && nodo.getSentencias().size() == 2) {
+                    boolean ramaThen = sentenciaRetorna(nodo.getSentencias().get(0));
+                    boolean ramaElse = sentenciaRetorna(nodo.getSentencias().get(1));
+                    if (ramaThen && ramaElse) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean sentenciaRetorna(SentenciaAst sentencia) {
+        if (sentencia instanceof NodoSentenciaAst)
+            return ((NodoSentenciaAst) sentencia).getClase() == NodoSentenciaAst.Clase.RETURN;
+        if (sentencia instanceof BloqueAst) {
+            for (SentenciaAst hija : ((BloqueAst) sentencia).getSentencias())
+                if (sentenciaRetorna(hija)) return true;
+        }
+        return false;
+    }
 }

@@ -285,7 +285,8 @@ public class EntradaClase {
             if (atributos.containsKey(atributoPadre.getNombre()))
                 throw new ExcepcionSemantica(atributos.get(atributoPadre.getNombre()).getToken(),
                         "el atributo '" + atributoPadre.getNombre() + "' oculta un atributo heredado");
-            atributos.put(atributoPadre.getNombre(), atributoPadre.copiar(sustituciones));
+            if (!"private".equals(atributoPadre.getVisibilidad()))
+                atributos.put(atributoPadre.getNombre(), atributoPadre.copiar(sustituciones));
         }
 
         for (EntradaMetodo metodoPadre : padre.metodos.values()) {
