@@ -71,11 +71,41 @@ public class EntradaMetodo implements EntidadDeclarativa {
     }
 
     public String getClaveFirma() {
-        return nombre + "/" + parametros.size();
+        return nombre + "/" + firmaParametros();
     }
 
     public String getClaveConstructor() {
-        return String.valueOf(parametros.size());
+        return firmaParametros();
+    }
+
+    public String getSufijoFirma() {
+        String firma = firmaParametros();
+        if (firma.isEmpty()) return "0";
+        return firma.replaceAll("[^A-Za-z0-9]+", "_").replaceAll("^_+|_+$", "");
+    }
+
+    private String firmaParametros() {
+        StringBuilder firma = new StringBuilder();
+        for (EntradaParametro parametro : parametros.values()) {
+            if (firma.length() > 0) firma.append(',');
+            firma.append(firmaTipo(parametro.getTipo()));
+        }
+        return firma.toString();
+    }
+
+    private String firmaTipo(Tipo tipo) {
+        if (tipo instanceof TipoArreglo)
+            return firmaTipo(((TipoArreglo) tipo).getTipoElemento()) + "[]";
+        if (tipo instanceof TipoReferencia) {
+            TipoReferencia referencia = (TipoReferencia) tipo;
+            String nombreTipo = referencia.esParametroTipo()
+                    ? "T:" + referencia.getParametroTipo().getNombre()
+                    : referencia.getNombreClase();
+            if (referencia.getArgumentoGenerico() != null)
+                nombreTipo += "<" + firmaTipo(referencia.getArgumentoGenerico()) + ">";
+            return nombreTipo;
+        }
+        return tipo.getNombre();
     }
 
     public String getParametroGenerico() {

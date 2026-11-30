@@ -171,7 +171,30 @@ public class EntradaClase {
     }
 
     public EntradaMetodo getMetodo(String nombre, int aridad) {
-        return metodos.get(nombre + "/" + aridad);
+        for (EntradaMetodo metodo : metodos.values())
+            if (metodo.getNombre().equals(nombre) && metodo.getParametros().size() == aridad)
+                return metodo;
+        return null;
+    }
+
+    public EntradaMetodo getMetodoPorFirma(String claveFirma) {
+        return metodos.get(claveFirma);
+    }
+
+    public List<EntradaMetodo> getMetodos(String nombre, int aridad) {
+        List<EntradaMetodo> candidatos = new ArrayList<>();
+        for (EntradaMetodo metodo : metodos.values())
+            if (metodo.getNombre().equals(nombre) && metodo.getParametros().size() == aridad)
+                candidatos.add(metodo);
+        return Collections.unmodifiableList(candidatos);
+    }
+
+    public List<EntradaMetodo> getConstructores(int aridad) {
+        List<EntradaMetodo> candidatos = new ArrayList<>();
+        for (EntradaMetodo constructor : constructores.values())
+            if (constructor.getParametros().size() == aridad)
+                candidatos.add(constructor);
+        return Collections.unmodifiableList(candidatos);
     }
 
     public void setMetodos(Map<String, EntradaMetodo> metodos) {

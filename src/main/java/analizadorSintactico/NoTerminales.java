@@ -240,7 +240,7 @@ final class MiembroSinVisibilidad implements NoTerminal {
             return;
         }
         if (ContextoSintactico.cualquiera(c, TokenType.kw_boolean, TokenType.kw_char, TokenType.kw_int, TokenType.identificadorDeClase)) {
-            registrarDeclaracion(c, new Tipo().parseTipo(c), false);
+            registrarDeclaracion(c, new Tipo().parseTipo(c), true);
             return;
         }
         if (c.es(TokenType.IdentificadorDeParametroDeTipo)) {

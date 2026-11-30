@@ -158,7 +158,7 @@ final class AnalizadorCuerpos {
                 if (c == null || c.isInterfaz()) error(e.getToken(), "el tipo no es instanciable");
                 if (c.getSimboloParametroGenerico() != null && clas.getArgumentoGenerico() == null)
                     error(e.getToken(), "no se puede instanciar una clase generica sin argumento");
-                EntradaMetodo ctor = c.getConstructores().get(String.valueOf(a.size()));
+                EntradaMetodo ctor = resolverSobrecarga(c.getConstructores().values(), a, clas, e.getToken());
                 if (ctor == null) error(e.getToken(), "no existe un constructor compatible");
                 if ("private".equals(ctor.getVisibilidad()) && c != contexto.getClaseActual())
                     error(e.getToken(), "el constructor no es accesible");
@@ -212,7 +212,8 @@ final class AnalizadorCuerpos {
                 }
                 else { receptor = tipoClaseActual(e.getToken()); desde = 0; c = contexto.getClaseActual(); }
                 List<ExpresionAst> args = a.subList(desde, a.size());
-                EntradaMetodo m = c.getMetodo(n.getNombre().getLexema(), args.size());
+                EntradaMetodo m = resolverSobrecarga(
+                    c.getMetodos(n.getNombre().getLexema(), args.size()), args, receptor, n.getNombre());
                 if (m == null) error(n.getNombre(), "no existe un metodo compatible");
                 if (n.getClase() == NodoExpresionAst.Clase.LLAMADA_ESTATICA && !m.isEstatico()) error(n.getNombre(), "el metodo no es estatico");
                 if ("private".equals(m.getVisibilidad()) && m.getClaseDeclaracion() != contexto.getClaseActual())
@@ -309,6 +310,48 @@ final class AnalizadorCuerpos {
                 error(token, "tipo de argumento incompatible");
         }
         return inferencias;
+    }
+
+    private EntradaMetodo resolverSobrecarga(Iterable<EntradaMetodo> candidatos,
+            List<ExpresionAst> argumentos, Tipo receptor, Token token) {
+        List<Tipo> tiposReales = new ArrayList<>();
+        for (ExpresionAst argumento : argumentos)
+            tiposReales.add(tipo(argumento));
+
+        List<EntradaMetodo> compatibles = new ArrayList<>();
+        for (EntradaMetodo candidato : candidatos) {
+            try {
+                validarArgumentos(argumentos, candidato, receptor, token, null);
+                compatibles.add(candidato);
+            } catch (ExcepcionSemantica ignorada) {
+                // This overload does not accept the supplied argument types.
+            }
+        }
+
+        if (compatibles.size() == 1) return compatibles.get(0);
+        if (compatibles.isEmpty()) return null;
+
+        EntradaMetodo mejor = null;
+        int mejorPuntaje = -1;
+        boolean empate = false;
+        for (EntradaMetodo candidato : compatibles) {
+            int puntaje = 0;
+            List<EntradaParametro> parametros = new ArrayList<>(candidato.getParametros().values());
+            for (int i = 0; i < parametros.size(); i++) {
+                Tipo formal = TipoVistas.vista(parametros.get(i).getTipo(), receptor,
+                        candidato.getClaseDeclaracion(), tabla);
+                if (ConformidadTipos.iguales(tiposReales.get(i), formal)) puntaje++;
+            }
+            if (puntaje > mejorPuntaje) {
+                mejor = candidato;
+                mejorPuntaje = puntaje;
+                empate = false;
+            } else if (puntaje == mejorPuntaje) {
+                empate = true;
+            }
+        }
+        if (empate) error(token, "la llamada es ambigua entre varias sobrecargas");
+        return mejor;
     }
 
     private void inferirParametrosDeMetodo(Tipo formal, Tipo real,

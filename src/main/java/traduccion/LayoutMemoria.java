@@ -26,7 +26,7 @@ public final class LayoutMemoria {
 
         for (EntradaClase clase : tabla.getClases().values()) {
             for (EntradaMetodo metodo : clase.getMetodos().values()) {
-                int siguiente = metodo.isEstatico() ? 1 : 4;
+                int siguiente = metodo.isEstatico() ? 3 : 4;
                 for (EntradaParametro parametro : metodo.getParametros().values())
                     parametro.setOffset(siguiente++);
                 asignarLocales(metodo.getCuerpo(), siguiente);
@@ -118,7 +118,7 @@ public final class LayoutMemoria {
         EntradaClase padre = clase.getClaseBase() == null ? null
                 : tabla.getClase(clase.getClaseBase().getNombreClase());
         while (padre != null) {
-            EntradaMetodo heredado = padre.getMetodo(metodo.getNombre(), metodo.getParametros().size());
+            EntradaMetodo heredado = padre.getMetodoPorFirma(metodo.getClaveFirma());
             if (heredado != null) {
                 Integer slot = metodos.get(heredado.getDeclaracionOriginal());
                 if (slot != null) return slot;

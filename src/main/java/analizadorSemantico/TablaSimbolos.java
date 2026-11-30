@@ -37,6 +37,11 @@ public class TablaSimbolos {
 
         agregarMetodoConParametro(object, "debugPrint", TipoPrimitivo.Primitivo.VOID,
                 "i", TipoPrimitivo.Primitivo.INT);
+        agregarMetodoConParametro(object, "debugPrint", TipoPrimitivo.Primitivo.VOID,
+            "b", TipoPrimitivo.Primitivo.BOOLEAN);
+        agregarMetodoConParametro(object, "debugPrint", TipoPrimitivo.Primitivo.VOID,
+            "c", TipoPrimitivo.Primitivo.CHAR);
+        agregarMetodoConReferencia(object, "debugPrint", "s", "String");
 
         object.agregarMetodo(new EntradaMetodo(
                 tokenMiembro("toString"),
