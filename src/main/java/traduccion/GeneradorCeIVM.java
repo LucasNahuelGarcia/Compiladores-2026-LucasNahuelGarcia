@@ -234,7 +234,42 @@ public final class GeneradorCeIVM {
     }
 
     private void emitirForMejorado(CicloForAst ciclo, boolean main) {
-        throw new UnsupportedOperationException("for each no implementado");
+        if (!(ciclo.getEntidadVinculada() instanceof VariableLocal))
+            throw new IllegalStateException("For-each sin variable local vinculada");
+
+        VariableLocal variable = (VariableLocal) ciclo.getEntidadVinculada();
+        int offsetArreglo = layout.offsetArregloForMejorado(ciclo);
+        int offsetIndice = layout.offsetIndiceForMejorado(ciclo);
+        String inicio = nuevaEtiqueta("foreach");
+        String fin = nuevaEtiqueta("endforeach");
+
+        emitirExpresion(ciclo.getIterable());
+        codigo.code("STORE " + offsetArreglo);
+        codigo.code("PUSH 0");
+        codigo.code("STORE " + offsetIndice);
+
+        codigo.codeLabel(inicio);
+        codigo.code("LOAD " + offsetIndice);
+        codigo.code("LOAD " + offsetArreglo);
+        codigo.code("LOADREF 0");
+        codigo.code("LT");
+        codigo.code("BF " + fin);
+
+        codigo.code("LOAD " + offsetArreglo);
+        codigo.code("LOAD " + offsetIndice);
+        codigo.code("PUSH 1");
+        codigo.code("ADD");
+        codigo.code("ADD");
+        codigo.code("LOADREF 0");
+        codigo.code("STORE " + variable.getOffset());
+
+        emitirSentencia(ciclo.getCuerpo(), main);
+        codigo.code("LOAD " + offsetIndice);
+        codigo.code("PUSH 1");
+        codigo.code("ADD");
+        codigo.code("STORE " + offsetIndice);
+        codigo.code("JUMP " + inicio);
+        codigo.codeLabel(fin);
     }
 
     private void registrarStrings() {
@@ -262,6 +297,7 @@ public final class GeneradorCeIVM {
             if (ciclo.getInicializacion() != null) id = recopilarStrings(ciclo.getInicializacion(), id);
             if (ciclo.getCondicion() != null) id = recopilarStrings(ciclo.getCondicion(), id);
             if (ciclo.getActualizacion() != null) id = recopilarStrings(ciclo.getActualizacion(), id);
+            if (ciclo.getIterable() != null) id = recopilarStrings(ciclo.getIterable(), id);
             return recopilarStrings(ciclo.getCuerpo(), id);
         }
         if (!(sentencia instanceof NodoSentenciaAst)) return id;

@@ -241,6 +241,11 @@ public class TesterE2ECeIVM {
         assertEjecutaFixture("system-test-array-types");
     }
 
+    @Test
+    public void sistemaEjecutaForEachSobreArreglos() throws Exception {
+        assertEjecutaFixture("system-test-foreach");
+    }
+
     private void assertEjecutaFixture(String nombre) throws Exception {
         Path fuente = Path.of("resources", "sinErrores", nombre + ".java");
         Path esperada = Path.of("resources", "sinErrores", nombre + ".expected");

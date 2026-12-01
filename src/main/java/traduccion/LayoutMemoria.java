@@ -10,6 +10,7 @@ import analizadorSemantico.EntradaParametro;
 import analizadorSemantico.TablaSimbolos;
 import analizadorSemantico.VariableLocal;
 import analizadorSemantico.ast.BloqueAst;
+import analizadorSemantico.ast.CicloForAst;
 import analizadorSemantico.ast.ExpresionAst;
 import analizadorSemantico.ast.NodoExpresionAst;
 import analizadorSemantico.ast.NodoSentenciaAst;
@@ -19,6 +20,8 @@ public final class LayoutMemoria {
     private final Map<EntradaAtributo, Integer> atributos = new LinkedHashMap<>();
     private final Map<EntradaMetodo, Integer> metodos = new LinkedHashMap<>();
     private final Map<EntradaClase, Integer> tamanosCIR = new LinkedHashMap<>();
+    private final Map<CicloForAst, Integer> arreglosForMejorado = new LinkedHashMap<>();
+    private final Map<CicloForAst, Integer> indicesForMejorado = new LinkedHashMap<>();
 
     public void calcular(TablaSimbolos tabla) {
         for (EntradaClase clase : tabla.getClases().values())
@@ -49,6 +52,16 @@ public final class LayoutMemoria {
     private int asignarLocales(SentenciaAst sentencia, int siguiente) {
         if (sentencia instanceof BloqueAst)
             return asignarLocalesRecursivo((BloqueAst) sentencia, siguiente);
+        if (sentencia instanceof CicloForAst) {
+            CicloForAst ciclo = (CicloForAst) sentencia;
+            if (ciclo.getForma() == CicloForAst.Forma.MEJORADO) {
+                if (ciclo.getEntidadVinculada() instanceof VariableLocal)
+                    ((VariableLocal) ciclo.getEntidadVinculada()).setOffset(siguiente++);
+                arreglosForMejorado.put(ciclo, siguiente++);
+                indicesForMejorado.put(ciclo, siguiente++);
+            }
+            return asignarLocales(ciclo.getCuerpo(), siguiente);
+        }
         if (!(sentencia instanceof NodoSentenciaAst)) return siguiente;
         NodoSentenciaAst nodo = (NodoSentenciaAst) sentencia;
         if (nodo.getClase() == NodoSentenciaAst.Clase.VARIABLE_LOCAL
@@ -147,6 +160,18 @@ public final class LayoutMemoria {
         Integer slot = metodos.get(metodo.getDeclaracionOriginal());
         if (slot == null) throw new IllegalStateException("Metodo sin layout: " + metodo.getNombre());
         return slot;
+    }
+
+    public int offsetArregloForMejorado(CicloForAst ciclo) {
+        Integer offset = arreglosForMejorado.get(ciclo);
+        if (offset == null) throw new IllegalStateException("For-each sin slot de arreglo");
+        return offset;
+    }
+
+    public int offsetIndiceForMejorado(CicloForAst ciclo) {
+        Integer offset = indicesForMejorado.get(ciclo);
+        if (offset == null) throw new IllegalStateException("For-each sin slot de indice");
+        return offset;
     }
 
     private int siguienteSlots(EntradaClase clase, TablaSimbolos tabla) {
