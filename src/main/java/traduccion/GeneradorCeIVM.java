@@ -64,7 +64,7 @@ public final class GeneradorCeIVM {
             for (EntradaMetodo metodo : clase.getMetodos().values()) {
                 if (metodo.isEstatico()) continue;
                 int slot = layout.slotMetodo(metodo);
-                EntradasVT entrada = resolverImplementacion(clase, metodo);
+                EntradasVT entrada = resolverImplementacion(metodo);
                 entradas.put(slot, entrada.metodo.getCuerpo() == null
                     ? "0" : etiquetaMetodo(entrada.metodo));
                 maxSlot = Math.max(maxSlot, slot);
@@ -93,8 +93,11 @@ public final class GeneradorCeIVM {
         emitirSimpleMalloc();
     }
 
-    private EntradasVT resolverImplementacion(EntradaClase clase, EntradaMetodo declarado) {
-        return new EntradasVT(declarado);
+    private EntradasVT resolverImplementacion(EntradaMetodo declarado) {
+        // La consolidación copia métodos heredados sin cuerpo para preservar la firma
+        // y el slot en la clase hija. La VT debe apuntar a la declaración que contiene
+        // el cuerpo (o a la declaración sobrescrita de la propia clase).
+        return new EntradasVT(declarado.getDeclaracionOriginal());
     }
 
     private void emitirMetodo(EntradaMetodo metodo) {

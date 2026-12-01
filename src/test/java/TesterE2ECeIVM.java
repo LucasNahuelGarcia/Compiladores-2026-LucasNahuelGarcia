@@ -182,6 +182,75 @@ public class TesterE2ECeIVM {
                 + "if (valor == null) { debugPrint(0); } else { debugPrint(1); } } }", "1");
     }
 
+    @Test
+    public void recursoGen04SeEjecutaConHerenciaYStrings() throws Exception {
+        String fuente = Files.readString(
+                Path.of("resources", "sinErrores", "gen-04.java"), StandardCharsets.UTF_8);
+        assertEjecuta(fuente, "12342468hola", "400055");
+    }
+
+    @Test
+    public void instanciasPadreEHijaAislanCamposYAccedenACamposHeredados() throws Exception {
+        String fuente = """
+                class Padre { int a; int b; int c; }
+                class Hijo extends Padre { int d; int e; }
+                class Init {
+                    static void main() {
+                        var padre = new Padre();
+                        var hijo = new Hijo();
+                        padre.c = 30;
+                        System.printIln(hijo.d);
+                        padre.a = 10;
+                        padre.b = 20;
+                        hijo.a = 11;
+                        hijo.b = 21;
+                        hijo.c = 31;
+                        hijo.d = 41;
+                        hijo.e = 51;
+                        System.printIln(padre.a);
+                        System.printIln(padre.b);
+                        System.printIln(padre.c);
+                        System.printIln(hijo.a);
+                        System.printIln(hijo.b);
+                        System.printIln(hijo.c);
+                        System.printIln(hijo.d);
+                        System.printIln(hijo.e);
+                    }
+                }
+                """;
+        assertEjecuta(fuente, "0", "10", "20", "30", "11", "21", "31", "41", "51");
+    }
+
+    @Test
+    public void sistemaEjecutaFixtureMiniJavaContraSalidaEsperada() throws Exception {
+        assertEjecutaFixture("system-test-inheritance");
+    }
+
+    @Test
+    public void sistemaEjecutaControlDeFlujoYOperacionesAritmeticas() throws Exception {
+        assertEjecutaFixture("system-test-control-flow");
+    }
+
+    @Test
+    public void sistemaEjecutaTodosLosOperadoresSoportados() throws Exception {
+        assertEjecutaFixture("system-test-operators");
+    }
+
+    @Test
+    public void sistemaEjecutaArreglosDeTiposYLongitudesVariadas() throws Exception {
+        assertEjecutaFixture("system-test-array-types");
+    }
+
+    private void assertEjecutaFixture(String nombre) throws Exception {
+        Path fuente = Path.of("resources", "sinErrores", nombre + ".java");
+        Path esperada = Path.of("resources", "sinErrores", nombre + ".expected");
+        String codigoFuente = Files.readString(fuente, StandardCharsets.UTF_8);
+        String[] salidaEsperada = Files.readAllLines(esperada, StandardCharsets.UTF_8)
+                .toArray(String[]::new);
+
+        assertEjecuta(codigoFuente, salidaEsperada);
+    }
+
     private void assertEjecuta(String fuente, String... salidasEsperadas) throws Exception {
         Path fuenteTemporal = Files.createTempFile("ceivm-e2e-", ".java");
         Path codigoTemporal = Files.createTempFile("ceivm-e2e-", ".ceiasm");

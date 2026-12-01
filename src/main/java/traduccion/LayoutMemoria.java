@@ -86,7 +86,10 @@ public final class LayoutMemoria {
             }
         }
         for (EntradaAtributo atributo : clase.getAtributos().values()) {
-            if (!atributo.isEstatico()) {
+            // getAtributos() incluye copias de miembros heredados después de
+            // consolidar la jerarquía. Esos campos ya ocupan espacio en el layout
+            // del padre y no deben reasignarse desde la clase hija.
+            if (!atributo.isEstatico() && atributo.getClaseDeclaracion() == clase) {
                 int offset = siguienteAtributo++;
                 atributos.put(atributo.getDeclaracionOriginal(), offset);
                 atributo.getDeclaracionOriginal().setOffset(offset);
