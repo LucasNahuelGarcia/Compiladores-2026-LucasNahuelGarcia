@@ -246,6 +246,107 @@ public class TesterE2ECeIVM {
         assertEjecutaFixture("system-test-foreach");
     }
 
+    @Test
+    public void asignacionEncadenadaConservaElValorEnAmbosDestinos() throws Exception {
+        String fuente = Files.readString(
+                Path.of("resources", "sinErrores", "sharp-04-chain-assignment.java"),
+                StandardCharsets.UTF_8);
+        assertEjecuta(fuente, "77");
+    }
+
+    @Test
+    public void recursoMetodoEstaticoImprimeElResultadoEsperado() throws Exception {
+        String fuente = Files.readString(
+                Path.of("resources", "sinErrores", "overlooked-03-static-method.java"),
+                StandardCharsets.UTF_8);
+        assertEjecuta(fuente, "18");
+    }
+
+    @Test
+    public void llamadasEvalúanReceptorYArgumentosEnOrdenDeIzquierdaADerecha() throws Exception {
+        assertEjecuta("class Orden { int estado; "
+                + "Orden receptor() { estado = estado * 10 + 1; return this; } "
+                + "int marcar(int digito) { estado = estado * 10 + digito; return digito; } "
+                + "int observar(int primero, int segundo) { return estado; } } "
+                + "class Init { static void main() { var orden = new Orden(); "
+                + "System.printIln(orden.receptor().observar(orden.marcar(2), orden.marcar(3))); "
+                + "System.printIln(orden.estado); } }", "123", "123");
+    }
+
+    @Test
+    public void asignacionAIndiceEvalúaDestinoAntesQueElValor() throws Exception {
+        assertEjecuta("class Destino { int estado; int[] valores; "
+                + "int indice() { estado = estado * 10 + 1; return 0; } "
+                + "int valor() { estado = estado * 10 + 2; return estado; } } "
+                + "class Init { static void main() { var destino = new Destino(); "
+                + "destino.valores = new int[1]; "
+                + "destino.valores[destino.indice()] = destino.valor(); "
+                + "System.printIln(destino.estado); System.printIln(destino.valores[0]); } }",
+                "12", "12");
+    }
+
+    @Test
+    public void asignacionACampoEvalúaElReceptorAntesQueElValor() throws Exception {
+        assertEjecuta("class CajaDestino { int valor; } "
+                + "class Operacion { int estado; CajaDestino destino; "
+                + "CajaDestino receptor() { estado = estado * 10 + 1; return destino; } "
+                + "int valor() { estado = estado * 10 + 2; return estado; } } "
+                + "class Init { static void main() { var operacion = new Operacion(); "
+                + "operacion.destino = new CajaDestino(); "
+                + "operacion.receptor().valor = operacion.valor(); "
+                + "System.printIln(operacion.estado); System.printIln(operacion.destino.valor); } }",
+                "12", "12");
+    }
+
+    @Test
+    public void argumentosDeConstructorSeEvalúanEnOrdenYConservanElObjetoAsignado() throws Exception {
+        assertEjecuta("class CajaOrden { int primero; int segundo; "
+                + "CajaOrden(int primero, int segundo) { this.primero = primero; this.segundo = segundo; } } "
+                + "class Fuente { int estado; int siguiente(int digito) { "
+                + "estado = estado * 10 + digito; return digito; } } "
+                + "class Init { static void main() { var fuente = new Fuente(); "
+                + "var caja = new CajaOrden(fuente.siguiente(1), fuente.siguiente(2)); "
+                + "System.printIln(caja.primero); System.printIln(caja.segundo); "
+                + "System.printIln(fuente.estado); } }", "1", "2", "12");
+    }
+
+    @Test
+    public void constructorConArgumentoQueAlocaNoPierdeElReceptor() throws Exception {
+        assertEjecuta("class Interior { int valor; Interior() { valor = 23; } } "
+                + "class Exterior { Interior interior; Exterior(Interior interior) { "
+                + "this.interior = interior; } } "
+                + "class Init { static void main() { var exterior = new Exterior(new Interior()); "
+                + "System.printIln(exterior.interior.valor); } }", "23");
+    }
+
+    @Test
+    public void incrementoEnSentenciaNoAcumulaValoresEnLaPila() throws Exception {
+        assertEjecuta("class Init { static void main() { int i = 0; "
+                + "while (i < 20000) { i++; } System.printIln(i); } }", "20000");
+    }
+
+    @Test
+    public void literalStringDecodificaEscapesComunes() throws Exception {
+        String fuente = "class Init { static void main() { "
+                + "System.printSln(\"A\\nB\\\\C\\tD\\\"E\"); } }";
+        assertEjecuta(fuente, "A", "B\\C\tD\"E");
+    }
+
+    @Test
+    public void sistemaEjecutaEcuacionesConTresEntradasReales() throws Exception {
+        String fuente = Files.readString(
+                Path.of("resources", "sinErrores", "system-test-extreme-arithmetic.java"),
+                StandardCharsets.UTF_8);
+        String codigo = traducir(fuente);
+
+        ejecutarConEntrada(codigo, "2\n", "18", "42", "3", "7", "6", "1", "27", "1",
+                "2", "2", "2", "2", "true", "false", "Q", "10", "1");
+        ejecutarConEntrada(codigo, "5\n", "33", "112", "21", "8", "6", "1", "58", "1",
+                "5", "5", "5", "5", "true", "false", "Q", "25", "1");
+        ejecutarConEntrada(codigo, "8\n", "48", "182", "57", "19", "6", "1", "99", "1",
+                "8", "8", "8", "8", "true", "false", "Q", "40", "1");
+    }
+
     private void assertEjecutaFixture(String nombre) throws Exception {
         Path fuente = Path.of("resources", "sinErrores", nombre + ".java");
         Path esperada = Path.of("resources", "sinErrores", nombre + ".expected");
@@ -283,6 +384,11 @@ public class TesterE2ECeIVM {
     }
 
     private void ejecutar(String codigo, String... salidasEsperadas) throws Exception {
+        ejecutarConEntrada(codigo, "", salidasEsperadas);
+    }
+
+    private void ejecutarConEntrada(String codigo, String entrada, String... salidasEsperadas)
+            throws Exception {
         Path codigoTemporal = Files.createTempFile("ceivm-e2e-", ".ceiasm");
         Path salidaTemporal = Files.createTempFile("ceivm-e2e-", ".log");
         try {
@@ -294,6 +400,9 @@ public class TesterE2ECeIVM {
                     .redirectErrorStream(true)
                     .redirectOutput(salidaTemporal.toFile())
                     .start();
+            try (var stdin = proceso.getOutputStream()) {
+                stdin.write(entrada.getBytes(StandardCharsets.UTF_8));
+            }
             if (!proceso.waitFor(10, TimeUnit.SECONDS)) {
                 proceso.destroyForcibly();
                 fail("CeIVM excedió el límite de 10 segundos");

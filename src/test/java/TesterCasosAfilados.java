@@ -11,13 +11,20 @@ import org.junit.Test;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class TesterCasosAfilados {
+    private static final Path CEIVM_JAR = Path.of("CeiVM", "CeIVM-cei2011.jar");
+
     @Test
     public void sharpValidos() throws Exception {
+        List<String> fallos = new ArrayList<>();
         for (String nombre : java.util.Arrays.asList(
                 "sharp-01-recursion.java",
                 "sharp-02-mid-return.java",
@@ -26,8 +33,14 @@ public class TesterCasosAfilados {
                 "sharp-05-override.java",
                 "sharp-06-postfix-expression.java",
                 "sharp-07-deep-for.java")) {
-            assertValido("resources/sinErrores/" + nombre);
+            try {
+                assertValido("resources/sinErrores/" + nombre);
+            } catch (AssertionError error) {
+                fallos.add(nombre + ": " + error.getMessage());
+            }
         }
+        assertTrue("Fallaron casos válidos al ejecutarse en CeIVM:\n" + String.join("\n", fallos),
+                fallos.isEmpty());
     }
 
     @Test
@@ -56,8 +69,52 @@ public class TesterCasosAfilados {
             String ceiasm = new traduccion.GeneradorCeIVM(ts, layout).generar();
             assertFalse(ruta + " no produjo código", ceiasm.isBlank());
             assertTrue(ruta + " debe contener .CODE", ceiasm.contains(".CODE"));
+            ejecutarEnCeIVM(ruta, ceiasm, salidaEsperada(ruta));
         } finally {
             sm.close();
+        }
+    }
+
+    private String salidaEsperada(String ruta) throws Exception {
+        String primeraLinea = Files.readAllLines(Path.of(ruta), StandardCharsets.UTF_8).get(0).trim();
+        assertTrue(ruta + " debe declarar una salida esperada en su primera línea",
+                primeraLinea.startsWith("///") && primeraLinea.endsWith("&exitosamente"));
+        String valores = primeraLinea.substring(3, primeraLinea.length() - "&exitosamente".length());
+        return String.join("", valores.split("&", -1));
+    }
+
+    private void ejecutarEnCeIVM(String ruta, String codigo, String salidaEsperada) throws Exception {
+        Path ceiasm = Files.createTempFile("sharp-e2e-", ".ceiasm");
+        Path archivoSalida = Files.createTempFile("sharp-e2e-", ".log");
+        try {
+            Files.writeString(ceiasm, codigo, StandardCharsets.UTF_8);
+            Path java = Path.of(System.getProperty("java.home"), "bin", "java");
+            Process proceso = new ProcessBuilder(java.toString(), "-jar",
+                    CEIVM_JAR.toAbsolutePath().toString(), ceiasm.toString())
+                    .redirectErrorStream(true)
+                    .redirectOutput(archivoSalida.toFile())
+                    .start();
+            if (!proceso.waitFor(10, TimeUnit.SECONDS)) {
+                proceso.destroyForcibly();
+                throw new AssertionError(ruta + " excedió el límite de 10 segundos en CeIVM");
+            }
+
+            String ejecucion = Files.readString(archivoSalida, StandardCharsets.UTF_8);
+            String diagnostico = ruta + "\nSalida de CeIVM:\n" + ejecucion + "\nCeIASM:\n" + codigo;
+            assertEquals(diagnostico, 0, proceso.exitValue());
+            assertFalse(diagnostico, ejecucion.contains("Error en tiempo de ejecución"));
+            String finEjecucion = "La ejecución del programa finalizó exitosamente.";
+            int fin = ejecucion.lastIndexOf(finEjecucion);
+            assertTrue(diagnostico, fin >= 0);
+            String separador = "------------------------------------------------------------------";
+            int inicioBanner = ejecucion.indexOf(separador);
+            int finBanner = ejecucion.indexOf(separador, inicioBanner + separador.length());
+            assertTrue(diagnostico, inicioBanner >= 0 && finBanner >= 0);
+            String salida = ejecucion.substring(finBanner + separador.length(), fin).trim();
+            assertEquals(diagnostico, salidaEsperada, salida);
+        } finally {
+            Files.deleteIfExists(ceiasm);
+            Files.deleteIfExists(archivoSalida);
         }
     }
 

@@ -33,3 +33,7 @@ test {
     }
     useJUnit()
 }
+
+tasks.named('test') {
+    dependsOn tasks.named('jar')
+}

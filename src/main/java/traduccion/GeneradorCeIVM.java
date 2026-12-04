@@ -1,13 +1,21 @@
 package traduccion;
 
 import java.util.LinkedHashMap;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import analizadorSemantico.EntradaAtributo;
 import analizadorSemantico.EntradaClase;
 import analizadorSemantico.EntradaMetodo;
 import analizadorSemantico.EntradaParametro;
 import analizadorSemantico.TablaSimbolos;
+import analizadorSemantico.Tipo;
+import analizadorSemantico.TipoPrimitivo;
 import analizadorSemantico.VariableLocal;
 import analizadorSemantico.ast.BloqueAst;
 import analizadorSemantico.ast.CicloForAst;
@@ -22,6 +30,7 @@ public final class GeneradorCeIVM {
     private final LayoutMemoria layout;
     private final CodigoCeIVM codigo = new CodigoCeIVM();
     private final Map<String, String> etiquetasString = new LinkedHashMap<>();
+    private final Map<EntradaMetodo, String> etiquetasMetodos = new IdentityHashMap<>();
     private int siguienteEtiqueta = 1;
     private EntradaMetodo metodoActual;
     private String etiquetaRetornoMetodo;
@@ -43,9 +52,10 @@ public final class GeneradorCeIVM {
                     analizadorLexico.TokenType.identificador, "main", 0),
                     "no existe Init.main estatico");
 
+        prepararEtiquetasMetodos();
         registrarStrings();
         codigo.codeLabel("lm_main");
-        codigo.code("RMEM 64");
+        codigo.code("RMEM " + layout.reservaMemoriaPrincipal());
         codigo.code("LOADFP");
         codigo.code("LOADSP");
         codigo.code("STOREFP");
@@ -68,6 +78,13 @@ public final class GeneradorCeIVM {
                 entradas.put(slot, entrada.metodo.getCuerpo() == null
                     ? "0" : etiquetaMetodo(entrada.metodo));
                 maxSlot = Math.max(maxSlot, slot);
+            }
+            for (Map.Entry<Integer, EntradaMetodo> interfaz
+                    : layout.implementacionesInterfaz(clase).entrySet()) {
+                EntradaMetodo implementacion = interfaz.getValue().getDeclaracionOriginal();
+                entradas.put(interfaz.getKey(), implementacion.getCuerpo() == null
+                        ? "0" : etiquetaMetodo(implementacion));
+                maxSlot = Math.max(maxSlot, interfaz.getKey());
             }
             if (maxSlot >= 0) {
                 StringBuilder dw = new StringBuilder(vt + ": DW ");
@@ -123,8 +140,7 @@ public final class GeneradorCeIVM {
     }
 
     private void emitirConstructorImplicito(EntradaClase clase, EntradaMetodo ctor) {
-        String etiqueta = "lm_" + clase.getNombre() + "_" + clase.getNombre() + "_0";
-        codigo.codeLabel(etiqueta);
+        codigo.codeLabel(etiquetaMetodo(ctor));
         codigo.code("LOADFP");
         codigo.code("LOADSP");
         codigo.code("STOREFP");
@@ -151,7 +167,9 @@ public final class GeneradorCeIVM {
         NodoSentenciaAst nodo = (NodoSentenciaAst) sentencia;
         switch (nodo.getClase()) {
             case EXPRESION:
-                emitirExpresion(nodo.getExpresiones().get(0));
+                ExpresionAst expresion = nodo.getExpresiones().get(0);
+                emitirExpresion(expresion);
+                descartarResultado(expresion);
                 break;
             case VARIABLE_LOCAL:
                 if (!nodo.getExpresiones().isEmpty()) {
@@ -219,7 +237,10 @@ public final class GeneradorCeIVM {
             emitirForMejorado(ciclo, main);
             return;
         }
-        if (ciclo.getInicializacion() != null) emitirExpresion(ciclo.getInicializacion());
+        if (ciclo.getInicializacion() != null) {
+            emitirExpresion(ciclo.getInicializacion());
+            descartarResultado(ciclo.getInicializacion());
+        }
         String startLabel = nuevaEtiqueta("for");
         String endLabel = nuevaEtiqueta("endfor");
         codigo.codeLabel(startLabel);
@@ -228,7 +249,10 @@ public final class GeneradorCeIVM {
             codigo.code("BF " + endLabel);
         }
         emitirSentencia(ciclo.getCuerpo(), main);
-        if (ciclo.getActualizacion() != null) emitirExpresion(ciclo.getActualizacion());
+        if (ciclo.getActualizacion() != null) {
+            emitirExpresion(ciclo.getActualizacion());
+            descartarResultado(ciclo.getActualizacion());
+        }
         codigo.code("JUMP " + startLabel);
         codigo.codeLabel(endLabel);
     }
@@ -422,16 +446,36 @@ public final class GeneradorCeIVM {
     private void emitirAsignacion(NodoExpresionAst asignacion) {
         ExpresionAst izquierda = asignacion.getOperandos().get(0);
         ExpresionAst derecha = asignacion.getOperandos().get(1);
+        NodoExpresionAst destino = izquierda instanceof NodoExpresionAst
+                ? (NodoExpresionAst) izquierda : null;
+
+        // Java evalúa el receptor y el índice del destino antes del valor asignado.
+        if (destino != null && destino.getClase() == NodoExpresionAst.Clase.ACCESO_ATRIBUTO) {
+            emitirExpresion(destino.getOperandos().get(0));
+            codigo.code("STORE " + layout.temporal(asignacion, 0));
+        } else if (destino != null && destino.getClase() == NodoExpresionAst.Clase.ACCESO_INDICE) {
+            emitirExpresion(destino.getOperandos().get(0));
+            codigo.code("STORE " + layout.temporal(asignacion, 0));
+            emitirExpresion(destino.getOperandos().get(1));
+            codigo.code("STORE " + layout.temporal(asignacion, 1));
+        }
+
         emitirExpresion(derecha);
-        if (izquierda instanceof NodoExpresionAst) {
-            NodoExpresionAst destino = (NodoExpresionAst) izquierda;
+        // La asignación produce el valor asignado. La copia queda en la pila mientras
+        // la otra se consume al escribir el destino, lo que permite encadenarlas.
+        codigo.code("DUP");
+        if (destino != null) {
             if (destino.getClase() == NodoExpresionAst.Clase.ACCESO_ATRIBUTO) {
-                emitirExpresion(destino.getOperandos().get(0));
+                codigo.code("LOAD " + layout.temporal(asignacion, 0));
                 codigo.code("SWAP");
                 EntradaAtributo atributo = (EntradaAtributo) destino.getEntidadVinculada();
                 codigo.code("STOREREF " + layout.offsetAtributo(atributo));
             } else if (destino.getClase() == NodoExpresionAst.Clase.ACCESO_INDICE) {
-                emitirDireccionIndice(destino);
+                codigo.code("LOAD " + layout.temporal(asignacion, 0));
+                codigo.code("LOAD " + layout.temporal(asignacion, 1));
+                codigo.code("PUSH 1");
+                codigo.code("ADD");
+                codigo.code("ADD");
                 codigo.code("SWAP");
                 codigo.code("STOREREF 0");
             } else if (destino.getEntidadVinculada() instanceof EntradaAtributo) {
@@ -443,6 +487,13 @@ public final class GeneradorCeIVM {
                 emitirVariable(destino, true);
             }
         }
+    }
+
+    private void descartarResultado(ExpresionAst expresion) {
+        Tipo tipo = expresion.getTipo();
+        if (tipo != null && (!(tipo instanceof TipoPrimitivo)
+                || ((TipoPrimitivo) tipo).getPrimitivo() != TipoPrimitivo.Primitivo.VOID))
+            codigo.code("POP");
     }
 
     private void emitirNuevoObjeto(NodoExpresionAst nuevo) {
@@ -457,16 +508,22 @@ public final class GeneradorCeIVM {
         codigo.code("STOREREF 0");
         emitirInicializacionCIR(clase);
         EntradaMetodo constructor = (EntradaMetodo) nuevo.getEntidadVinculada();
+
+        int temporalObjeto = layout.temporal(nuevo, 0);
+        codigo.code("STORE " + temporalObjeto);
+        for (int i = 0; i < nuevo.getOperandos().size(); i++) {
+            emitirExpresion(nuevo.getOperandos().get(i));
+            codigo.code("STORE " + layout.temporal(nuevo, i + 1));
+        }
+
         codigo.code("PUSH 0");
-        emitirArgumentosInversos(nuevo.getOperandos(), 0);
-        codigo.code("LOADHL");
-        codigo.code("PUSH " + tamano);
-        codigo.code("SUB");
-        codigo.code("PUSH 1");
-        codigo.code("ADD");
+        for (int i = nuevo.getOperandos().size() - 1; i >= 0; i--)
+            codigo.code("LOAD " + layout.temporal(nuevo, i + 1));
+        codigo.code("LOAD " + temporalObjeto);
         codigo.code("PUSH " + etiquetaMetodo(constructor));
         codigo.code("CALL");
         codigo.code("POP");
+        codigo.code("LOAD " + temporalObjeto);
     }
 
     private void emitirNuevoArreglo(NodoExpresionAst nuevo) {
@@ -512,7 +569,10 @@ public final class GeneradorCeIVM {
     }
 
     private void emitirLlamada(NodoExpresionAst llamada) {
-        if (llamada.getNombre() != null && "debugPrint".equals(llamada.getNombre().getLexema())) {
+        EntradaMetodo metodo = (EntradaMetodo) llamada.getEntidadVinculada();
+        if (metodo == null) throw new IllegalStateException("Llamada sin entidad vinculada");
+
+        if (esDebugPrintPredefinido(metodo)) {
             if (!llamada.getOperandos().isEmpty()) {
                 ExpresionAst argumento = llamada.getOperandos().get(0);
                 emitirExpresion(argumento);
@@ -524,6 +584,10 @@ public final class GeneradorCeIVM {
         if (llamada.getClase() == NodoExpresionAst.Clase.LLAMADA_ESTATICA
                 && llamada.getTipoEscrito() != null
                 && "System".equals(llamada.getTipoEscrito().getNombre())) {
+            if ("read".equals(llamada.getNombre().getLexema())) {
+                codigo.code("READ");
+                return;
+            }
             for (ExpresionAst argumento : llamada.getOperandos()) emitirExpresion(argumento);
             String nombre = llamada.getNombre().getLexema();
             if (nombre.equals("printSln") || nombre.equals("printS")) codigo.code("SPRINT");
@@ -534,39 +598,101 @@ public final class GeneradorCeIVM {
             return;
         }
 
-        EntradaMetodo metodo = (EntradaMetodo) llamada.getEntidadVinculada();
-        if (metodo == null) throw new IllegalStateException("Llamada sin entidad vinculada");
-
         if (metodo.isEstatico()) {
             codigo.code("PUSH 0");
-            emitirArgumentosInversos(llamada.getOperandos(), 0);
-                codigo.code("PUSH " + etiquetaMetodo(metodo));
+            emitirArgumentosEnOrden(llamada, 0);
+            emitirArgumentosDesdeTemporales(llamada, 0);
+            codigo.code("PUSH " + etiquetaMetodo(metodo));
         } else if (llamada.getClase() == NodoExpresionAst.Clase.LLAMADA_MIEMBRO) {
-            codigo.code("PUSH 0");
             ExpresionAst receptor = llamada.getOperandos().get(0);
-            emitirArgumentosInversos(llamada.getOperandos(), 1);
             emitirExpresion(receptor);
+            codigo.code("STORE " + layout.temporal(llamada, 0));
+            emitirArgumentosEnOrden(llamada, 1);
+            codigo.code("PUSH 0");
+            emitirArgumentosDesdeTemporales(llamada, 1);
+            codigo.code("LOAD " + layout.temporal(llamada, 0));
             codigo.code("DUP");
             codigo.code("LOADREF 0");
             codigo.code("LOADREF " + layout.slotMetodo(metodo));
         } else {
             codigo.code("PUSH 0");
+            emitirArgumentosEnOrden(llamada, 0);
+            emitirArgumentosDesdeTemporales(llamada, 0);
             codigo.code("LOAD 3");
             codigo.code("DUP");
+            codigo.code("LOADREF 0");
             codigo.code("LOADREF " + layout.slotMetodo(metodo));
-            emitirArgumentosInversos(llamada.getOperandos(), 0);
         }
         codigo.code("CALL");
     }
 
-    private void emitirArgumentosInversos(java.util.List<ExpresionAst> operandos, int desde) {
-        for (int i = operandos.size() - 1; i >= desde; i--)
-            emitirExpresion(operandos.get(i));
+    private void emitirArgumentosEnOrden(NodoExpresionAst llamada, int desde) {
+        for (int i = desde; i < llamada.getOperandos().size(); i++) {
+            emitirExpresion(llamada.getOperandos().get(i));
+            codigo.code("STORE " + layout.temporal(llamada, i));
+        }
+    }
+
+    private void emitirArgumentosDesdeTemporales(NodoExpresionAst llamada, int desde) {
+        for (int i = llamada.getOperandos().size() - 1; i >= desde; i--)
+            codigo.code("LOAD " + layout.temporal(llamada, i));
     }
 
     private String etiquetaMetodo(EntradaMetodo metodo) {
+        EntradaMetodo original = metodo.getDeclaracionOriginal();
+        String etiqueta = etiquetasMetodos.get(original);
+        if (etiqueta != null) return etiqueta;
+        return etiquetaMetodoBase(original);
+    }
+
+    private String etiquetaMetodoBase(EntradaMetodo metodo) {
         return "lm_" + metodo.getClaseDeclaracion().getNombre() + "_"
                 + metodo.getNombre() + "_" + metodo.getSufijoFirma();
+    }
+
+    private void prepararEtiquetasMetodos() {
+        Map<String, List<EntradaMetodo>> grupos = new LinkedHashMap<>();
+        Set<EntradaMetodo> vistos = Collections.newSetFromMap(new IdentityHashMap<>());
+
+        for (EntradaClase clase : tabla.getClases().values()) {
+            for (EntradaMetodo metodo : clase.getMetodos().values())
+                agregarMetodoParaEtiquetas(metodo, vistos, grupos);
+            for (EntradaMetodo constructor : clase.getConstructores().values())
+                agregarMetodoParaEtiquetas(constructor, vistos, grupos);
+        }
+
+        Set<String> etiquetasOcupadas = new HashSet<>(grupos.keySet());
+        for (Map.Entry<String, List<EntradaMetodo>> grupo : grupos.entrySet()) {
+            String base = grupo.getKey();
+            List<EntradaMetodo> declaraciones = grupo.getValue();
+            if (declaraciones.size() == 1) {
+                etiquetasMetodos.put(declaraciones.get(0), base);
+                continue;
+            }
+
+            int sufijo = 1;
+            for (EntradaMetodo declaracion : declaraciones) {
+                String etiqueta = base + "__" + sufijo++;
+                while (!etiquetasOcupadas.add(etiqueta))
+                    etiqueta = base + "__" + sufijo++;
+                etiquetasMetodos.put(declaracion, etiqueta);
+            }
+        }
+    }
+
+    private void agregarMetodoParaEtiquetas(EntradaMetodo metodo, Set<EntradaMetodo> vistos,
+                                             Map<String, List<EntradaMetodo>> grupos) {
+        EntradaMetodo original = metodo.getDeclaracionOriginal();
+        if (!vistos.add(original)) return;
+        grupos.computeIfAbsent(etiquetaMetodoBase(original), ignorado -> new ArrayList<>())
+                .add(original);
+    }
+
+    private boolean esDebugPrintPredefinido(EntradaMetodo metodo) {
+        EntradaMetodo original = metodo.getDeclaracionOriginal();
+        EntradaClase object = tabla.getClase("Object");
+        return object != null && original.getClaseDeclaracion() == object
+                && original.isEstatico() && "debugPrint".equals(original.getNombre());
     }
 
     private String instruccionImpresion(analizadorSemantico.Tipo tipo) {
@@ -603,7 +729,29 @@ public final class GeneradorCeIVM {
         String valor = nodo.getValor();
         if (valor == null) valor = nodo.getToken().getLexema();
         if (valor.startsWith("\"")) valor = valor.substring(1, valor.length() - 1);
-        return valor;
+        StringBuilder decodificado = new StringBuilder(valor.length());
+        for (int i = 0; i < valor.length(); i++) {
+            char actual = valor.charAt(i);
+            if (actual != '\\') {
+                decodificado.append(actual);
+                continue;
+            }
+            if (++i >= valor.length())
+                throw new IllegalArgumentException("Escape String incompleto");
+            switch (valor.charAt(i)) {
+                case 'n': decodificado.append('\n'); break;
+                case 'r': decodificado.append('\r'); break;
+                case 't': decodificado.append('\t'); break;
+                case 'b': decodificado.append('\b'); break;
+                case 'f': decodificado.append('\f'); break;
+                case '\\': decodificado.append('\\'); break;
+                case '\'': decodificado.append('\''); break;
+                case '"': decodificado.append('"'); break;
+                default: throw new IllegalArgumentException(
+                        "Escape String no soportado: \\" + valor.charAt(i));
+            }
+        }
+        return decodificado.toString();
     }
 
     private String instruccionBinaria(String operador) {
