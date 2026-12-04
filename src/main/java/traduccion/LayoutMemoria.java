@@ -218,6 +218,16 @@ public final class LayoutMemoria {
                         cantidad = 2;
                 }
                 break;
+            case INCREMENTO:
+                ExpresionAst operando = nodo.getOperandos().get(0);
+                if (operando instanceof NodoExpresionAst) {
+                    NodoExpresionAst destinoIncremento = (NodoExpresionAst) operando;
+                    if (destinoIncremento.getClase() == NodoExpresionAst.Clase.ACCESO_ATRIBUTO)
+                        cantidad = 1;
+                    else if (destinoIncremento.getClase() == NodoExpresionAst.Clase.ACCESO_INDICE)
+                        cantidad = 2;
+                }
+                break;
             default:
                 break;
         }

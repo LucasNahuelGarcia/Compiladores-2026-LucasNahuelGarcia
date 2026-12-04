@@ -721,7 +721,7 @@ public final class GeneradorCeIVM {
             case '\\': return '\\';
             case '\'': return '\'';
             case '"': return '"';
-            default: throw new IllegalArgumentException("Escape char no soportado: " + lexema);
+            default: return valor.charAt(1);
         }
     }
 
@@ -810,6 +810,42 @@ public final class GeneradorCeIVM {
         if (!(operando instanceof NodoExpresionAst)) return;
         NodoExpresionAst destino = (NodoExpresionAst) operando;
         int cambio = incremento.getValor().equals("++") ? 1 : -1;
+
+        if (destino.getClase() == NodoExpresionAst.Clase.ACCESO_ATRIBUTO) {
+            EntradaAtributo atributo = (EntradaAtributo) destino.getEntidadVinculada();
+            int temporalReceptor = layout.temporal(incremento, 0);
+            emitirExpresion(destino.getOperandos().get(0));
+            codigo.code("STORE " + temporalReceptor);
+            codigo.code("LOAD " + temporalReceptor);
+            codigo.code("LOADREF " + layout.offsetAtributo(atributo));
+            codigo.code("DUP");
+            codigo.code("PUSH " + cambio);
+            codigo.code("ADD");
+            codigo.code("LOAD " + temporalReceptor);
+            codigo.code("SWAP");
+            codigo.code("STOREREF " + layout.offsetAtributo(atributo));
+            return;
+        }
+
+        if (destino.getClase() == NodoExpresionAst.Clase.ACCESO_INDICE) {
+            int temporalArreglo = layout.temporal(incremento, 0);
+            int temporalIndice = layout.temporal(incremento, 1);
+            emitirExpresion(destino.getOperandos().get(0));
+            codigo.code("STORE " + temporalArreglo);
+            emitirExpresion(destino.getOperandos().get(1));
+            codigo.code("STORE " + temporalIndice);
+
+            emitirDireccionIndiceTemporales(temporalArreglo, temporalIndice);
+            codigo.code("LOADREF 0");
+            codigo.code("DUP");
+            codigo.code("PUSH " + cambio);
+            codigo.code("ADD");
+            emitirDireccionIndiceTemporales(temporalArreglo, temporalIndice);
+            codigo.code("SWAP");
+            codigo.code("STOREREF 0");
+            return;
+        }
+
         if (destino.getEntidadVinculada() instanceof VariableLocal) {
             VariableLocal local = (VariableLocal) destino.getEntidadVinculada();
             codigo.code("LOAD " + local.getOffset());
@@ -835,6 +871,14 @@ public final class GeneradorCeIVM {
             codigo.code("SWAP");
             codigo.code("STOREREF " + layout.offsetAtributo(atributo));
         }
+    }
+
+    private void emitirDireccionIndiceTemporales(int temporalArreglo, int temporalIndice) {
+        codigo.code("LOAD " + temporalArreglo);
+        codigo.code("LOAD " + temporalIndice);
+        codigo.code("PUSH 1");
+        codigo.code("ADD");
+        codigo.code("ADD");
     }
 
     private void emitirInicializacionAtributos(EntradaClase clase) {

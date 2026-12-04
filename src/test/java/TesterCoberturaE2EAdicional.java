@@ -19,6 +19,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 /** Pruebas de caja negra del JAR y de las instrucciones CeIASM que genera. */
@@ -105,6 +107,68 @@ public class TesterCoberturaE2EAdicional {
         assertTrue("Falta la tabla virtual de Cc", !vt.isEmpty());
         for (String etiqueta : etiquetas)
             assertTrue("La VT debe apuntar a " + etiqueta, vt.contains(etiqueta));
+    }
+
+    @Test
+    public void escapeCharArbitrarioSeTraduceOSeRechazaControladamente() throws Exception {
+        ResultadoCompilacion resultado = intentarCompilar(
+                "class Init { static void main() { System.printCln('\\q'); } }");
+
+        assertFalse(resultado.diagnostico,
+                resultado.diagnostico.contains("Exception in thread"));
+        if (resultado.tuvoExito()) {
+            assertNotNull("El compilador informó éxito sin generar CeIASM", resultado.codigo);
+            assertTrue(resultado.codigo, resultado.codigo.contains("\nPUSH 113\n"));
+            assertTrue(resultado.codigo, resultado.codigo.contains("\nCPRINT\n"));
+        } else {
+            assertRechazoControlado(resultado);
+        }
+    }
+
+    @Test
+    public void incrementoYDecrementoDeIndiceSeGeneranOSeRechazan() throws Exception {
+        String fuente = "class Operador { void cambiar(int[] valores, int indice) { "
+                + "valores[indice]++; valores[indice]--; } } "
+                + "class Init { static void main() { } }";
+        ResultadoCompilacion resultado = intentarCompilar(fuente);
+
+        assertFalse(resultado.diagnostico,
+                resultado.diagnostico.contains("Exception in thread"));
+        if (resultado.tuvoExito()) {
+            assertNotNull("El compilador informó éxito sin generar CeIASM", resultado.codigo);
+            String cuerpo = cuerpoMetodo(resultado.codigo,
+                    "lm_Operador_cambiar_int_int");
+            assertEquals("Cada postfijo debe leer el elemento", 2,
+                    contarInstruccionEnTexto(cuerpo, "LOADREF 0"));
+            assertEquals("Cada postfijo debe escribir el elemento", 2,
+                    contarInstruccionEnTexto(cuerpo, "STOREREF 0"));
+        } else {
+            assertRechazoControlado(resultado);
+        }
+    }
+
+    @Test
+    public void incrementoYDecrementoDeCampoEncadenadoUsanElReceptorOSeRechazan()
+            throws Exception {
+        String fuente = "class Caja { int valor; } "
+                + "class Operador { void cambiar(Caja caja) { "
+                + "caja.valor++; caja.valor--; } } "
+                + "class Init { static void main() { } }";
+        ResultadoCompilacion resultado = intentarCompilar(fuente);
+
+        assertFalse(resultado.diagnostico,
+                resultado.diagnostico.contains("Exception in thread"));
+        if (resultado.tuvoExito()) {
+            assertNotNull("El compilador informó éxito sin generar CeIASM", resultado.codigo);
+            String cuerpo = cuerpoMetodo(resultado.codigo,
+                    "lm_Operador_cambiar_Caja");
+            assertEquals("Cada postfijo debe evaluar el parámetro receptor", 2,
+                    contarInstruccionEnTexto(cuerpo, "LOAD 4"));
+            assertEquals("Cada postfijo debe escribir el campo del receptor", 2,
+                    contarInstruccionEnTexto(cuerpo, "STOREREF 1"));
+        } else {
+            assertRechazoControlado(resultado);
+        }
     }
 
     @Test
@@ -246,6 +310,62 @@ public class TesterCoberturaE2EAdicional {
         }
     }
 
+    private ResultadoCompilacion intentarCompilar(String fuente) throws Exception {
+        Path directorio = temporal.newFolder().toPath();
+        Path archivoFuente = directorio.resolve("programa.java");
+        Path ceiasm = directorio.resolve("programa.ceiasm");
+        Path salida = temporal.newFile("compilador-resultado-" + System.nanoTime() + ".log").toPath();
+        Files.writeString(archivoFuente, fuente, StandardCharsets.UTF_8);
+        String binario = System.getProperty("os.name").toLowerCase().contains("win") ? "java.exe" : "java";
+        List<String> comando = List.of(Path.of(System.getProperty("java.home"), "bin", binario).toString(),
+                "-jar", COMPILER_JAR.toAbsolutePath().toString(), archivoFuente.toString(), ceiasm.toString());
+
+        try {
+            Process proceso = new ProcessBuilder(comando)
+                    .redirectErrorStream(true)
+                    .redirectOutput(salida.toFile())
+                    .start();
+            try (var stdin = proceso.getOutputStream()) {
+                // El compilador no consume entrada estándar.
+            }
+            boolean termino = proceso.waitFor(15, TimeUnit.SECONDS);
+            if (!termino) {
+                proceso.destroyForcibly();
+                proceso.waitFor();
+            }
+            String diagnostico = Files.readString(salida, StandardCharsets.UTF_8);
+            assertTrue("El compilador excedió el tiempo límite: " + diagnostico, termino);
+            String codigo = Files.exists(ceiasm)
+                    ? Files.readString(ceiasm, StandardCharsets.UTF_8) : null;
+            return new ResultadoCompilacion(diagnostico, codigo);
+        } finally {
+            Files.deleteIfExists(salida);
+        }
+    }
+
+    private void assertRechazoControlado(ResultadoCompilacion resultado) {
+        assertFalse(resultado.diagnostico,
+                resultado.diagnostico.contains("Exception in thread"));
+        assertTrue("Debe informar un error controlado: " + resultado.diagnostico,
+                resultado.diagnostico.contains("[Error:")
+                        || resultado.diagnostico.contains("Error Lexico")
+                        || resultado.diagnostico.contains("Error Sintactico"));
+        assertFalse("No debe declarar éxito al rechazar la entrada",
+                resultado.tuvoExito());
+    }
+
+    private String cuerpoMetodo(String codigo, String etiqueta) {
+        int inicio = codigo.indexOf(etiqueta + ":\n");
+        assertTrue("No se generó el método " + etiqueta, inicio >= 0);
+        int fin = codigo.indexOf("\nreturn", inicio);
+        assertTrue("No se encontró el epílogo del método " + etiqueta, fin > inicio);
+        return codigo.substring(inicio, fin);
+    }
+
+    private int contarInstruccionEnTexto(String codigo, String instruccion) {
+        return (int) codigo.lines().map(String::trim).filter(instruccion::equals).count();
+    }
+
     private int contarInstruccion(String codigo, String instruccion) {
         boolean enCodigo = false;
         int cantidad = 0;
@@ -278,5 +398,19 @@ public class TesterCoberturaE2EAdicional {
         while (saltosEncontrados.find())
             assertTrue("Falta la etiqueta destino " + saltosEncontrados.group(1),
                     etiquetas.contains(saltosEncontrados.group(1)));
+    }
+
+    private static final class ResultadoCompilacion {
+        private final String diagnostico;
+        private final String codigo;
+
+        private ResultadoCompilacion(String diagnostico, String codigo) {
+            this.diagnostico = diagnostico;
+            this.codigo = codigo;
+        }
+
+        private boolean tuvoExito() {
+            return diagnostico.contains("[SinErrores]");
+        }
     }
 }
